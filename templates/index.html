@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LAN Chat</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #1a1a2e; color: #eee; height: 100vh; display: flex; flex-direction: column; }
+
+        /* header */
+        header { background: #16213e; padding: 8px 16px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #0f3460; flex-shrink: 0; }
+        h1 { font-size: 1.1rem; color: #e94560; }
+        #name-input { background: #0f3460; border: none; color: #fff; padding: 5px 10px; border-radius: 4px; width: 120px; }
+        #save-dir-btn { background: #0f3460; border: 1px solid #e94560; color: #e94560; padding: 4px 10px; border-radius: 4px; cursor: pointer; font-size: 0.8rem; }
+        #save-dir-btn:hover { background: #e94560; color: #fff; }
+        #save-dir { font-size: 0.7rem; color: #555; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+        /* layout: sidebar + main */
+        #layout { flex: 1; display: flex; overflow: hidden; }
+
+        /* sidebar */
+        #sidebar { width: 160px; background: #0f3460; border-right: 1px solid #16213e; display: flex; flex-direction: column; flex-shrink: 0; }
+        #sidebar-header { padding: 10px 12px 6px; font-size: 0.75rem; color: #555; border-bottom: 1px solid #16213e; display: flex; justify-content: space-between; align-items: center; }
+        #user-count { color: #555; font-size: 0.7rem; }
+        #user-list { flex: 1; overflow-y: auto; padding: 6px 0; }
+        .user-item { display: flex; align-items: center; gap: 8px; padding: 7px 12px; cursor: pointer; border-left: 3px solid transparent; transition: all 0.15s; }
+        .user-item:hover { background: #16213e; }
+        .user-item.active { background: rgba(233,69,96,0.15); border-left-color: #e94560; }
+        .user-item.self { cursor: default; }
+        .user-item.self:hover { background: transparent; }
+        .user-item .dot { width: 7px; height: 7px; border-radius: 50%; background: #4caf50; flex-shrink: 0; }
+        .user-item.self .dot { background: #888; }
+        .user-item .uname { font-size: 0.8rem; color: #ccc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100px; }
+        .user-item.active .uname { color: #e94560; }
+
+        /* main */
+        #main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+        /* toolbar */
+        #toolbar { display: none; background: #0f3460; padding: 6px 16px; gap: 8px; align-items: center; border-bottom: 1px solid #16213e; flex-shrink: 0; }
+        #toolbar.visible { display: flex; }
+        #toolbar span { font-size: 0.8rem; color: #888; margin-right: auto; }
+        #toolbar button { background: #16213e; border: 1px solid #e94560; color: #e94560; padding: 4px 12px; border-radius: 4px; cursor: pointer; font-size: 0.8rem; }
+        #toolbar button:hover { background: #e94560; color: #fff; }
+        #toolbar #clear-btn { border-color: #888; color: #888; }
+        #toolbar #clear-btn:hover { background: #888; color: #fff; }
+
+        /* chat area */
+        #chat-area { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 8px; }
+        .msg { padding: 8px 12px; border-radius: 8px; max-width: 75%; word-break: break-word; white-space: pre-wrap; position: relative; }
+        .msg.system { background: #0f3460; color: #888; font-size: 0.85rem; align-self: center; text-align: center; }
+        .msg.self { background: #e94560; align-self: flex-end; }
+        .msg.other { background: #16213e; align-self: flex-start; }
+        .msg.private { border: 1px dashed #ff9800; }
+        .msg .name { font-size: 0.75rem; color: #e94560; margin-bottom: 2px; }
+        .msg.private .name { color: #ff9800; }
+        .msg.system .name { display: none; }
+        .msg .time { font-size: 0.65rem; color: rgba(255,255,255,0.5); margin-top: 2px; }
+        .msg.system .time { display: none; }
+        .msg.self .time { color: rgba(255,255,255,0.6); }
+        .msg .private-tag { font-size: 0.6rem; color: #ff9800; margin-left: 6px; }
+
+        .msg .file-msg { margin-top: 4px; }
+        .msg .file-msg a { color: inherit; text-decoration: none; display: flex; align-items: center; gap: 6px; background: rgba(0,0,0,0.2); padding: 6px 10px; border-radius: 6px; }
+        .msg .file-msg a:hover { background: rgba(0,0,0,0.3); }
+        .msg .file-msg .file-icon { font-size: 1.2rem; }
+        .msg .file-msg .file-info { display: flex; flex-direction: column; }
+        .msg .file-msg .file-name { font-size: 0.85rem; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .msg .file-msg .file-size { font-size: 0.7rem; opacity: 0.7; }
+        .msg .saved-tag { font-size: 0.65rem; color: #4caf50; margin-left: 6px; }
+        .msg .saving-tag { font-size: 0.65rem; color: #ff9800; margin-left: 6px; }
+
+        .msg img.msg-img { max-width: 300px; max-height: 200px; border-radius: 6px; display: block; margin-top: 4px; cursor: pointer; }
+
+        /* selection mode */
+        .msg .cb { display: none; position: absolute; top: 4px; left: -24px; width: 16px; height: 16px; cursor: pointer; accent-color: #e94560; }
+        .select-mode .msg .cb { display: block; }
+        .select-mode .msg.self { padding-left: 30px; }
+        .select-mode .msg.other { padding-left: 30px; }
+
+        /* history panel */
+        #history-area { background: #0f3460; border-top: 1px solid #16213e; max-height: 200px; overflow-y: auto; flex-shrink: 0; display: none; }
+        #history-area.visible { display: block; }
+        #history-header { position: sticky; top: 0; background: #16213e; padding: 6px 16px; display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
+        #history-header span { font-size: 0.85rem; color: #888; }
+        #toggle-history { background: none; border: none; color: #888; cursor: pointer; font-size: 0.8rem; padding: 2px 8px; }
+        #toggle-history:hover { color: #e94560; }
+        #history-list { padding: 8px 16px; display: flex; flex-direction: column; gap: 6px; }
+        .hist-item { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; background: #16213e; border-radius: 6px; cursor: pointer; }
+        .hist-item:hover { background: #1a2744; }
+        .hist-item .hist-cb { width: 14px; height: 14px; margin-top: 2px; flex-shrink: 0; accent-color: #e94560; cursor: pointer; }
+        .hist-item .hist-text { flex: 1; font-size: 0.85rem; white-space: pre-wrap; word-break: break-word; max-height: 60px; overflow: hidden; color: #ccc; }
+        .hist-item .hist-del { background: none; border: none; color: #555; cursor: pointer; font-size: 0.75rem; padding: 0 4px; flex-shrink: 0; }
+        .hist-item .hist-del:hover { color: #e94560; }
+        #history-empty { padding: 10px 16px; color: #555; font-size: 0.8rem; }
+
+        /* input area */
+        #input-area { background: #16213e; padding: 12px 16px; display: flex; gap: 10px; border-top: 1px solid #0f3460; flex-shrink: 0; align-items: flex-end; }
+        #msg-input { flex: 1; background: #0f3460; border: none; color: #fff; padding: 10px 14px; border-radius: 6px; outline: none; font-size: 1rem; resize: none; min-height: 42px; max-height: 120px; line-height: 1.4; font-family: inherit; }
+        #msg-input:focus { box-shadow: 0 0 0 2px rgba(233,69,96,0.3); }
+        #send-btn { background: #e94560; border: none; color: #fff; padding: 10px 20px; border-radius: 6px; cursor: pointer; font-size: 1rem; align-self: flex-end; height: 42px; }
+        #send-btn:hover { background: #d63a54; }
+        #file-btn { background: #16213e; border: 1px solid #0f3460; color: #888; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 1rem; align-self: flex-end; height: 42px; }
+        #file-btn:hover { background: #0f3460; color: #eee; }
+        #file-input { display: none; }
+
+        /* lightbox */
+        #lightbox { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.9); z-index: 9999; align-items: center; justify-content: center; cursor: zoom-out; }
+        #lightbox.visible { display: flex; }
+        #lightbox img { max-width: 95vw; max-height: 95vh; object-fit: contain; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>LAN Chat</h1>
+        <input type="text" id="name-input" placeholder="你的名字" maxlength="20">
+        <button id="save-dir-btn">📁</button>
+        <span id="save-dir"></span>
+    </header>
+
+    <div id="layout">
+        <div id="sidebar">
+            <div id="sidebar-header">
+                <span>在线用户</span>
+                <span id="user-count">0</span>
+            </div>
+            <div id="user-list"></div>
+        </div>
+
+        <div id="main">
+            <div id="toolbar">
+                <span id="sel-count">已选 0 条</span>
+                <button id="del-btn">删除</button>
+                <button id="sel-all-btn">全选</button>
+                <button id="clear-btn">清空</button>
+                <button id="cancel-btn">取消</button>
+            </div>
+
+            <div id="chat-area"></div>
+
+            <div id="history-area">
+                <div id="history-header">
+                    <span>历史记录</span>
+                    <button id="toggle-history">展开 ▼</button>
+                </div>
+                <div id="history-list"></div>
+            </div>
+
+            <div id="input-area">
+                <textarea id="msg-input" placeholder="输入消息..." autocomplete="off" maxlength="2000" rows="1"></textarea>
+                <button id="send-btn">发送</button>
+                <button id="file-btn">📎</button>
+                <input type="file" id="file-input" multiple>
+            </div>
+        </div>
+    </div>
+
+    <div id="lightbox"><img id="lightbox-img"></div>
+
+    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+    <script>
+        const STORAGE_KEY = 'lan_chat_history';
+        const FILE_STORAGE_KEY = 'lan_chat_files';
+        const MAX_FILE_SIZE = 10 * 1024 * 1024;
+
+        const chatArea = document.getElementById('chat-area');
+        const msgInput = document.getElementById('msg-input');
+        const sendBtn = document.getElementById('send-btn');
+        const nameInput = document.getElementById('name-input');
+        const toolbar = document.getElementById('toolbar');
+        const selCount = document.getElementById('sel-count');
+        const historyArea = document.getElementById('history-area');
+        const historyList = document.getElementById('history-list');
+        const toggleHistoryBtn = document.getElementById('toggle-history');
+        const fileBtn = document.getElementById('file-btn');
+        const fileInput = document.getElementById('file-input');
+        const lightbox = document.getElementById('lightbox');
+        const lightboxImg = document.getElementById('lightbox-img');
+        const saveDirBtn = document.getElementById('save-dir-btn');
+        const saveDirEl = document.getElementById('save-dir');
+        const userListEl = document.getElementById('user-list');
+        const userCountEl = document.getElementById('user-count');
+
+        let mySid = null;
+        let myName = nameInput.value || '匿名';
+        let history = [];
+        let fileHistory = [];
+        let selectMode = false;
+        let selectedIds = new Set();
+        let dirHandle = null;
+        let targetSid = null; // null = broadcast
+
+        // --- Socket ---
+        const socket = io();
+
+        socket.on('connect', () => { mySid = socket.id; });
+
+        socket.on('users', data => { renderUserList(data.users); });
+
+        socket.on('message', data => { addMsg(data); });
+        socket.on('file', data => { addMsg(data); });
+
+        // --- User list ---
+        function renderUserList(users) {
+            userListEl.innerHTML = '';
+            userCountEl.textContent = users.length;
+
+            // Broadcast item
+            const broadcastItem = document.createElement('div');
+            broadcastItem.className = 'user-item' + (targetSid === null ? ' active' : '');
+            broadcastItem.innerHTML = '<span class="dot"></span><span class="uname">👥 广播</span>';
+            broadcastItem.onclick = () => selectTarget(null, broadcastItem);
+            userListEl.appendChild(broadcastItem);
+
+            users.forEach(user => {
+                const item = document.createElement('div');
+                item.className = 'user-item';
+                if (user.sid === mySid) item.classList.add('self');
+                if (user.sid === targetSid) item.classList.add('active');
+
+                const dot = document.createElement('span');
+                dot.className = 'dot';
+
+                const label = document.createElement('span');
+                label.className = 'uname';
+                label.textContent = (user.name || user.hostname || '匿名') + (user.sid === mySid ? ' (我)' : '');
+
+                item.appendChild(dot);
+                item.appendChild(label);
+
+                if (user.sid !== mySid) {
+                    item.onclick = () => selectTarget(user.sid, item);
+                }
+
+                userListEl.appendChild(item);
+            });
+        }
+
+        function selectTarget(sid, el) {
+            targetSid = sid;
+            userListEl.querySelectorAll('.user-item').forEach(i => i.classList.remove('active'));
+            if (sid === null) {
+                userListEl.querySelector('.user-item').classList.add('active');
+            } else {
+                el.classList.add('active');
+            }
+        }
+
+        // --- Directory ---
+        async function pickDir() {
+            try {
+                dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+                saveDirEl.textContent = dirHandle.name;
+            } catch (e) {
+                if (e.name !== 'AbortError') console.error(e);
+            }
+        }
+        saveDirBtn.addEventListener('click', pickDir);
+
+        // --- localStorage ---
+        function loadHistory() {
+            try { history = JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; } catch { history = []; }
+            try { fileHistory = JSON.parse(localStorage.getItem(FILE_STORAGE_KEY)) || []; } catch { fileHistory = []; }
+        }
+
+        function saveHistory() {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+            localStorage.setItem(FILE_STORAGE_KEY, JSON.stringify(fileHistory));
+        }
+
+        function addHistoryItem(text) {
+            const item = { id: Date.now() + Math.random(), text, time: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) };
+            history.unshift(item);
+            saveHistory();
+            renderHistory();
+        }
+
+        function addFileHistoryItem(file) {
+            const item = { id: Date.now() + Math.random(), name: file.name, size: file.size, type: file.type, time: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) };
+            fileHistory.unshift(item);
+            saveHistory();
+            renderHistory();
+        }
+
+        function deleteHistoryItems(ids) {
+            history = history.filter(h => !ids.has(h.id));
+            fileHistory = fileHistory.filter(f => !ids.has(f.id));
+            saveHistory();
+            renderHistory();
+        }
+
+        function clearHistory() { history = []; fileHistory = []; saveHistory(); renderHistory(); }
+
+        // --- Auto-save ---
+        async function autoSaveFile(fileData, fileName) {
+            if (!dirHandle) return false;
+            try {
+                const fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
+                const writable = await fileHandle.createWritable();
+                const byteChars = atob(fileData);
+                const byteNumbers = new Array(byteChars.length);
+                for (let i = 0; i < byteChars.length; i++) byteNumbers[i] = byteChars.charCodeAt(i);
+                await writable.write(new Uint8Array(byteNumbers));
+                await writable.close();
+                return true;
+            } catch (e) { console.error(e); return false; }
+        }
+
+        // --- Format ---
+        function formatSize(bytes) {
+            if (bytes < 1024) return bytes + ' B';
+            if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+            return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+        }
+
+        function getFileIcon(type, name) {
+            if (type && type.startsWith('image/')) return '🖼️';
+            if (type && type.startsWith('video/')) return '🎬';
+            if (type && type.startsWith('audio/')) return '🎵';
+            if (name && name.includes('pdf')) return '📄';
+            if (name && (name.endsWith('.zip') || name.endsWith('.tar') || name.endsWith('.gz') || name.endsWith('.rar'))) return '📦';
+            return '📎';
+        }
+
+        // --- History ---
+        function renderHistory() {
+            historyList.innerHTML = '';
+            const all = [...history, ...fileHistory].sort((a, b) => b.id - a.id);
+            if (all.length === 0) { historyList.innerHTML = '<div id="history-empty">暂无记录</div>'; return; }
+            all.forEach(item => {
+                const div = document.createElement('div');
+                div.className = 'hist-item';
+                div.dataset.id = item.id;
+                const cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.className = 'hist-cb';
+                cb.checked = selectedIds.has(item.id);
+                cb.onchange = () => { if (cb.checked) selectedIds.add(item.id); else selectedIds.delete(item.id); updateSelCount(); };
+
+                if (item.type) {
+                    const icon = document.createElement('span');
+                    icon.style.fontSize = '1.1rem';
+                    icon.textContent = getFileIcon(item.type, item.name);
+                    const text = document.createElement('div');
+                    text.className = 'hist-text';
+                    text.textContent = `${item.name} (${formatSize(item.size)})`;
+                    const del = document.createElement('button');
+                    del.className = 'hist-del';
+                    del.textContent = '×';
+                    del.onclick = e => { e.stopPropagation(); deleteHistoryItems(new Set([item.id])); };
+                    div.appendChild(cb);
+                    div.appendChild(icon);
+                    div.appendChild(text);
+                    div.appendChild(del);
+                } else {
+                    const text = document.createElement('div');
+                    text.className = 'hist-text';
+                    text.textContent = item.text;
+                    const del = document.createElement('button');
+                    del.className = 'hist-del';
+                    del.textContent = '×';
+                    del.onclick = e => { e.stopPropagation(); deleteHistoryItems(new Set([item.id])); };
+                    div.appendChild(cb);
+                    div.appendChild(text);
+                    div.appendChild(del);
+                }
+                historyList.appendChild(div);
+            });
+        }
+
+        // --- Chat ---
+        function addMsg(data) {
+            const div = document.createElement('div');
+            div.className = 'msg';
+            const time = data.time || new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+
+            if (data.system) {
+                div.classList.add('system');
+                div.textContent = data.text;
+            } else {
+                const isFromMe = data.name === myName;
+                const isPrivateMsg = !!data.private;
+
+                div.classList.add(isFromMe ? 'self' : 'other');
+                if (isPrivateMsg) div.classList.add('private');
+
+                const cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.className = 'cb';
+                div.appendChild(cb);
+
+                const nameDiv = document.createElement('div');
+                nameDiv.className = 'name';
+                if (isPrivateMsg && !isFromMe) {
+                    nameDiv.textContent = data.name;
+                    const privTag = document.createElement('span');
+                    privTag.className = 'private-tag';
+                    privTag.textContent = '私';
+                    nameDiv.appendChild(privTag);
+                } else if (isPrivateMsg && isFromMe) {
+                    nameDiv.textContent = `→ ${data.for_name || '匿名'}`;
+                } else {
+                    nameDiv.textContent = data.name;
+                }
+
+                if (data.file) {
+                    const fileDiv = document.createElement('div');
+                    fileDiv.className = 'file-msg';
+
+                    if (data.file.data && data.file.type && data.file.type.startsWith('image/')) {
+                        const img = document.createElement('img');
+                        img.className = 'msg-img';
+                        img.src = `data:${data.file.type};base64,${data.file.data}`;
+                        img.onclick = () => { lightboxImg.src = img.src; lightbox.classList.add('visible'); };
+                        div.appendChild(nameDiv);
+                        div.appendChild(img);
+                    } else {
+                        const a = document.createElement('a');
+                        a.href = '#';
+                        a.onclick = e => { e.preventDefault(); downloadFile(data.file); };
+                        const icon = document.createElement('span');
+                        icon.className = 'file-icon';
+                        icon.textContent = getFileIcon(data.file.type, data.file.name);
+                        const info = document.createElement('div');
+                        info.className = 'file-info';
+                        const fname = document.createElement('div');
+                        fname.className = 'file-name';
+                        fname.textContent = data.file.name;
+                        const fsize = document.createElement('div');
+                        fsize.className = 'file-size';
+                        fsize.textContent = formatSize(data.file.size);
+                        info.appendChild(fname);
+                        info.appendChild(fsize);
+                        a.appendChild(icon);
+                        a.appendChild(info);
+                        fileDiv.appendChild(a);
+                        div.appendChild(nameDiv);
+                        div.appendChild(fileDiv);
+                    }
+
+                    if (!isFromMe && dirHandle) {
+                        const savingTag = document.createElement('span');
+                        savingTag.className = 'saving-tag';
+                        savingTag.textContent = '保存中...';
+                        nameDiv.appendChild(savingTag);
+                        autoSaveFile(data.file.data, data.file.name).then(ok => {
+                            savingTag.textContent = ok ? '已保存 ✓' : '保存失败';
+                            savingTag.className = ok ? 'saved-tag' : 'saving-tag';
+                            if (!ok) savingTag.style.color = '#f44336';
+                            setTimeout(() => savingTag.remove(), 3000);
+                        });
+                    }
+                } else if (data.text) {
+                    const textDiv = document.createElement('div');
+                    textDiv.textContent = data.text;
+                    div.appendChild(nameDiv);
+                    div.appendChild(textDiv);
+                } else {
+                    div.appendChild(nameDiv);
+                }
+
+                const timeDiv = document.createElement('div');
+                timeDiv.className = 'time';
+                timeDiv.textContent = time;
+                div.appendChild(timeDiv);
+            }
+            chatArea.appendChild(div);
+            chatArea.scrollTop = chatArea.scrollHeight;
+        }
+
+        function downloadFile(file) {
+            const blob = base64ToBlob(file.data, file.type);
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = file.name;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        function base64ToBlob(base64, type) {
+            const byteChars = atob(base64);
+            const byteNumbers = new Array(byteChars.length);
+            for (let i = 0; i < byteChars.length; i++) byteNumbers[i] = byteChars.charCodeAt(i);
+            return new Blob([new Uint8Array(byteNumbers)], { type });
+        }
+
+        // --- Send ---
+        function send() {
+            const text = msgInput.value;
+            if (!text.trim()) return;
+            const time = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+            socket.emit('message', { name: myName, text, time, target: targetSid });
+            addHistoryItem(text);
+            msgInput.value = '';
+            msgInput.style.height = 'auto';
+        }
+
+        function sendFile(file) {
+            if (file.size > MAX_FILE_SIZE) { alert(`文件超过 ${formatSize(MAX_FILE_SIZE)}`); return; }
+            const reader = new FileReader();
+            reader.onload = e => {
+                const data = e.target.result.split(',')[1];
+                const time = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+                socket.emit('file', { name: myName, file: { name: file.name, type: file.type, size: file.size, data }, time, target: targetSid });
+                addFileHistoryItem(file);
+            };
+            reader.readAsDataURL(file);
+        }
+
+        sendBtn.addEventListener('click', send);
+        msgInput.addEventListener('keydown', e => {
+            if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+        });
+        msgInput.addEventListener('input', () => {
+            msgInput.style.height = 'auto';
+            msgInput.style.height = Math.min(msgInput.scrollHeight, 120) + 'px';
+        });
+
+        fileBtn.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', () => {
+            Array.from(fileInput.files).forEach(sendFile);
+            fileInput.value = '';
+        });
+
+        nameInput.addEventListener('change', () => {
+            myName = nameInput.value || '匿名';
+            socket.emit('set_name', myName);
+        });
+
+        // --- Selection mode ---
+        function enterSelectMode() {
+            selectMode = true;
+            document.body.classList.add('select-mode');
+            toolbar.classList.add('visible');
+        }
+
+        function exitSelectMode() {
+            selectMode = false;
+            selectedIds.clear();
+            document.body.classList.remove('select-mode');
+            toolbar.classList.remove('visible');
+            renderHistory();
+        }
+
+        function updateSelCount() { selCount.textContent = `已选 ${selectedIds.size} 条`; }
+
+        document.getElementById('del-btn').onclick = () => { if (selectedIds.size > 0) { deleteHistoryItems(new Set(selectedIds)); exitSelectMode(); } };
+        document.getElementById('sel-all-btn').onclick = () => {
+            const all = [...history, ...fileHistory];
+            if (selectedIds.size === all.length) selectedIds.clear();
+            else all.forEach(h => selectedIds.add(h.id));
+            renderHistory(); updateSelCount();
+        };
+        document.getElementById('clear-btn').onclick = () => { if (confirm('确定清空？')) { clearHistory(); exitSelectMode(); } };
+        document.getElementById('cancel-btn').onclick = exitSelectMode;
+
+        let pressTimer;
+        historyList.addEventListener('mousedown', e => {
+            if (e.target.classList.contains('hist-del') || e.target.classList.contains('hist-cb')) return;
+            pressTimer = setTimeout(() => enterSelectMode(), 500);
+        });
+        historyList.addEventListener('mouseup', () => clearTimeout(pressTimer));
+        historyList.addEventListener('mouseleave', () => clearTimeout(pressTimer));
+
+        toggleHistoryBtn.onclick = () => {
+            historyArea.classList.toggle('visible');
+            toggleHistoryBtn.textContent = historyArea.classList.contains('visible') ? '收起 ▲' : '展开 ▼';
+        };
+
+        lightbox.onclick = () => lightbox.classList.remove('visible');
+
+        // --- Init ---
+        loadHistory();
+        renderHistory();
+        if (history.length > 0 || fileHistory.length > 0) {
+            historyArea.classList.add('visible');
+            toggleHistoryBtn.textContent = '收起 ▲';
+        }
+    </script>
+</body>
+</html>
